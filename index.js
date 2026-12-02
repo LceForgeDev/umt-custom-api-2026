@@ -3,7 +3,7 @@ const app = express();
 
 app.use(express.json());
 
-// Логирование входящих запросов
+// Логирование всех входящих запросов
 app.use((req, res, next) => {
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
   if (Object.keys(req.body || {}).length > 0) {
@@ -20,11 +20,12 @@ app.get('/version', (req, res) => {
   });
 });
 
-// Авторизация (полная структура под клиент)
+// Авторизация
 app.post('/sign-in', (req, res) => {
   const { email } = req.body;
 
   const responsePayload = {
+    status: "ok",
     saveCookie: true,
     sessionToken: "mock-session-token-1234567890",
     username: email || "admin222",
@@ -36,10 +37,12 @@ app.post('/sign-in', (req, res) => {
   res.status(200).json(responsePayload);
 });
 
-// Ловушка для следующих запросов после входа
+// Ловушка для всех остальных запросов после входа
 app.all('*', (req, res) => {
   console.log(`⚠️ Следующий роут: ${req.method} ${req.originalUrl}`);
-  res.status(200).json({ status: "ok" });
+  res.status(200).json({
+    status: "ok"
+  });
 });
 
 const PORT = process.env.PORT || 3000;
