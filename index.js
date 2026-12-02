@@ -1,12 +1,30 @@
 const express = require('express');
 const app = express();
 
-app.use(express.json());
+// 1. Поддержка данных из форм (application/x-www-form-urlencoded)
+app.use(express.urlencoded({ extended: true }));
 
-// Логирование всех входящих запросов
+// 2. Парсинг JSON с сохранением сырых данных на случай ошибки
+app.use(express.json({
+  verify: (req, res, buf) => {
+    req.rawBody = buf.toString();
+  }
+}));
+
+// 3. Перехватчик ошибки невалидного JSON (чтобы сервер не падал и не отдавал 400)
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    console.log('⚠️ Пришел невалидный JSON. Сырые данные:', req.rawBody);
+    req.body = {}; 
+    return next();
+  }
+  next();
+});
+
+// 4. Логирование всех входящих запросов
 app.use((req, res, next) => {
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
-  if (Object.keys(req.body || {}).length > 0) {
+  if (req.body && Object.keys(req.body).length > 0) {
     console.log('Body:', req.body);
   }
   next();
@@ -22,7 +40,8 @@ app.get('/version', (req, res) => {
 
 // Авторизация
 app.post('/sign-in', (req, res) => {
-  const { email } = req.body;
+  // Безопасное извлечение email (не упадет, если body пустой)
+  const { email } = req.body || {};
 
   const responsePayload = {
     status: true,
@@ -37,8 +56,8 @@ app.post('/sign-in', (req, res) => {
   res.status(200).json(responsePayload);
 });
 
-// Ловушка для всех остальных запросов после входа
-app.all('*', (req, res) => {
+// 5. Универсальная ловушка для всех остальных запросов (работает в Express 4 и 5)
+app.use((req, res) => {
   console.log(`⚠️ Следующий роут: ${req.method} ${req.originalUrl}`);
   res.status(200).json({
     status: true
