@@ -1,35 +1,62 @@
 const http = require('http');
+const https = require('https');
 const zlib = require('zlib');
-const fs = require('fs');
-const path = require('path');
 
-// Пути к файлам (timeCheckRes должен лежать рядом с index.js)
-const SESSION_FILE = path.join(__dirname, 'session.json');
-const COUNT_FILE = path.join(__dirname, 'Count.txt');
-const SIGN_OUT_COUNT_FILE = path.join(__dirname, 'Sign_Out_Count.txt');
-const TIME_CHECK_FILE = path.join(__dirname, 'timeCheckRes');
+// ==========================================
+// НАСТРОЙКИ И ВШИТЫЕ ДАННЫЕ
+// ==========================================
+// URL к текстовому файлу с версией (аналог $url в PHP). Если пусто — вернет DEFAULT_VERSION
+const VERSION_TXT_URL = '';
+const DEFAULT_VERSION = '1.5.10';
 
-// Вспомогательная функция для счетчиков
-function incrementCounter(filePath) {
-  try {
-    let count = 0;
-    if (fs.existsSync(filePath)) {
-      count = parseInt(fs.readFileSync(filePath, 'utf8'), 10) || 0;
-    }
-    fs.writeFileSync(filePath, (count + 1).toString(), 'utf8');
-  } catch (e) {
-    console.error('⚠️ Ошибка записи счетчика:', e.message);
-  }
-}
+// Вставьте сюда содержимое файла timeCheckRes в формате Base64
+const TIME_CHECK_BASE64 = 'https://raw.githubusercontent.com/NewAgent2025/UMT_Cracked/refs/heads/main/UMT_Overlay_C_Sharp/Version_Number.txt';
+const TIME_CHECK_BUFFER = Buffer.from(TIME_CHECK_BASE64, 'base64');
 
-// Вспомогательная функция отправки JSON
+// Хранение данных в оперативной памяти
+const state = {
+  session: null,
+  signInCount: 0,
+  signOutCount: 0
+};
+
+// ==========================================
+// ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+// ==========================================
 function sendJson(res, data, statusCode = 200) {
   if (res.headersSent) return;
   res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
 }
 
-// Автоматическая распаковка входящего тела (Gzip по байтам 0x1f 0x8b, Deflate по 0x78 или обычный текст)
+// Аналог @file_get_contents($url) из PHP с фолбэком
+function fetchRemoteVersion(url, fallback) {
+  return new Promise((resolve) => {
+    if (!url) return resolve(fallback);
+
+    const client = url.startsWith('https') ? https : http;
+    const req = client.get(url, { timeout: 5000 }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        return resolve(fallback);
+      }
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => (data += chunk));
+      res.on('end', () => {
+        const trimmed = data.trim();
+        resolve(trimmed || fallback);
+      });
+    });
+
+    req.on('error', () => resolve(fallback));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(fallback);
+    });
+  });
+}
+
 function parseRequestBody(req) {
   return new Promise((resolve) => {
     const chunks = [];
@@ -89,7 +116,7 @@ const server = http.createServer(async (req, res) => {
   const method = req.method;
   const body = (method === 'POST' || method === 'PUT') ? await parseRequestBody(req) : {};
 
-  // Чистое логирование (игнорируем бинарный мусор от updateActivityLog и health-check от Render)
+  // Логирование
   if (urlPath !== '/') {
     console.log(`[${new Date().toISOString()}] ${method} ${req.url}`);
     if (urlPath !== '/updateActivityLog' && Object.keys(body).length > 0 && !body.raw) {
@@ -97,19 +124,28 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Health-check для Render (HEAD / и GET /)
+  // Health-check (HEAD / и GET /)
   if ((method === 'HEAD' || method === 'GET') && urlPath === '/') {
-    return sendJson(res, { status: true, message: "Server is live" });
+    return sendJson(res, {
+      status: true,
+      message: "Server is live",
+      stats: { signIns: state.signInCount, signOuts: state.signOutCount }
+    });
   }
 
-  // 1. Проверка версии
-  if (urlPath === '/version' || urlPath.endsWith('/version')) {
-    return sendJson(res, { status: true, version: 7 });
+  // 1. Проверка версии (интегрировано из PHP-скрипта)
+  if (urlPath === '/version' || urlPath.endsWith('/version') || urlPath.endsWith('/version.php')) {
+    const version = await fetchRemoteVersion(VERSION_TXT_URL, DEFAULT_VERSION);
+    return sendJson(res, {
+      status: true,
+      message: "Version grabbed.",
+      version: version
+    });
   }
 
   // 2. Авторизация (/sign-in или /login)
   if (method === 'POST' && (urlPath === '/sign-in' || urlPath === '/login')) {
-    incrementCounter(COUNT_FILE);
+    state.signInCount += 1;
 
     if (!body || Object.keys(body).length === 0) {
       return sendJson(res, { status: false, message: "Invalid JSON" });
@@ -126,63 +162,51 @@ const server = http.createServer(async (req, res) => {
       username: username
     };
 
-    try {
-      fs.writeFileSync(SESSION_FILE, JSON.stringify({
-        sessionToken: response.sessionToken,
-        localSessionNum: body.localSessionNum ?? 0,
-        time: Math.floor(Date.now() / 1000)
-      }), 'utf8');
-    } catch (e) {
-      console.error('⚠️ Ошибка записи session.json:', e.message);
-    }
+    state.session = {
+      sessionToken: response.sessionToken,
+      localSessionNum: body.localSessionNum ?? 0,
+      time: Math.floor(Date.now() / 1000)
+    };
 
     return sendJson(res, response);
   }
 
-  // 3. Проверка сессии и отдача бинарного timeCheckRes
+  // 3. Проверка сессии и отдача бинарного timeCheckRes из памяти
   if (method === 'POST' && (urlPath === '/timeCheck' || urlPath === '/time-check')) {
     if (!body || !body.sessionToken) {
       return sendJson(res, { status: false, message: "Invalid request" });
     }
 
-    if (!fs.existsSync(SESSION_FILE)) {
+    if (!state.session) {
       return sendJson(res, { status: false, message: "No active session" });
     }
 
-    let session;
-    try {
-      session = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
-    } catch {
-      return sendJson(res, { status: false, message: "Corrupted session file" });
-    }
-
-    if (body.sessionToken !== session.sessionToken) {
+    if (body.sessionToken !== state.session.sessionToken) {
       return sendJson(res, { status: false, message: "Invalid session token" });
     }
 
     const currentTime = Math.floor(Date.now() / 1000);
-    if ((currentTime - session.time) > 3600) {
-      try { fs.unlinkSync(SESSION_FILE); } catch {}
+    if ((currentTime - state.session.time) > 3600) {
+      state.session = null;
       return sendJson(res, { status: false, message: "Session expired" });
     }
 
-    if (!fs.existsSync(TIME_CHECK_FILE)) {
-      console.error('❌ Файл timeCheckRes не найден рядом с index.js!');
-      return sendJson(res, { status: false, message: "timeCheckRes file missing" });
+    if (TIME_CHECK_BUFFER.length === 0) {
+      console.error('❌ Буфер TIME_CHECK_BUFFER пуст!');
+      return sendJson(res, { status: false, message: "timeCheckRes data missing" });
     }
 
-    // Отдаем сырой бинарный файл без искажений
-    const rawBuffer = fs.readFileSync(TIME_CHECK_FILE);
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
-      'Content-Length': rawBuffer.length
+      'Content-Length': TIME_CHECK_BUFFER.length
     });
-    return res.end(rawBuffer);
+    return res.end(TIME_CHECK_BUFFER);
   }
 
   // 4. Выход
   if (method === 'POST' && (urlPath === '/sign-out' || urlPath === '/signOut')) {
-    incrementCounter(SIGN_OUT_COUNT_FILE);
+    state.signOutCount += 1;
+    state.session = null;
     return sendJson(res, { message: "Signed Out", status: true });
   }
 
@@ -191,7 +215,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, { status: true });
   }
 
-  // 6. Ассеты (/extensionDoc) в формате Qt qUncompress (4 байта длины + zlib.deflate)
+  // 6. Ассеты (/extensionDoc) в формате Qt qUncompress
   if (urlPath === '/extensionDoc' || urlPath.endsWith('/extensionDoc')) {
     const assetsPayload = JSON.stringify({
       status: true,
