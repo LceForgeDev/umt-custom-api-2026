@@ -213,12 +213,18 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, { status: true });
   }
 
-   // 6. Ассеты (/extensionDoc) — отдаем Gzip с правильным заголовком
+ 
+    // 6. Ассеты (/extensionDoc) — отдаем пустой список, чтобы клиент не пытался качать файлы
   if (urlPath === '/extensionDoc' || urlPath.endsWith('/extensionDoc')) {
-    if (EXTENSION_DOC_BUFFER.length === 0) {
-      console.error('❌ Буфер EXTENSION_DOC_BUFFER пуст!');
-      return sendJson(res, { status: false, message: "extensionDoc data missing" });
-    }
+    const emptyDoc = zlib.gzipSync(Buffer.from('{}', 'utf8'));
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      'Content-Length': emptyDoc.length
+    });
+    return res.end(emptyDoc);
+  }
+
 
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
