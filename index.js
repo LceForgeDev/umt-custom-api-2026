@@ -213,7 +213,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, { status: true });
   }
 
-  // 6. Ассеты (/extensionDoc) — отдаем оригинальный файл из памяти
+   // 6. Ассеты (/extensionDoc) — отдаем Gzip с правильным заголовком
   if (urlPath === '/extensionDoc' || urlPath.endsWith('/extensionDoc')) {
     if (EXTENSION_DOC_BUFFER.length === 0) {
       console.error('❌ Буфер EXTENSION_DOC_BUFFER пуст!');
@@ -221,11 +221,13 @@ const server = http.createServer(async (req, res) => {
     }
 
     res.writeHead(200, {
-      'Content-Type': 'application/octet-stream',
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Encoding': 'gzip',
       'Content-Length': EXTENSION_DOC_BUFFER.length
     });
     return res.end(EXTENSION_DOC_BUFFER);
   }
+
 
   // Универсальная ловушка остальных запросов
   if (urlPath !== '/favicon.ico') {
