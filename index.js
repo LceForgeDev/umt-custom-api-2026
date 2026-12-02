@@ -3,7 +3,7 @@ const app = express();
 
 app.use(express.json());
 
-// 1. Логируем все входящие запросы
+// Логирование всех запросов
 app.use((req, res, next) => {
   console.log(`[${new Date().toISOString()}] ${req.method} ${req.originalUrl}`);
   if (Object.keys(req.body || {}).length > 0) {
@@ -12,7 +12,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// 2. Проверка версии
+// Проверка версии
 app.get('/version', (req, res) => {
   res.status(200).json({
     status: "ok",
@@ -20,33 +20,22 @@ app.get('/version', (req, res) => {
   });
 });
 
-// 3. Авторизация
+// Авторизация
 app.post('/sign-in', (req, res) => {
-  const { email, password } = req.body;
+  const { email } = req.body;
 
-  // Отдаем расширенный набор типичных полей для авторизации
   res.status(200).json({
-    status: "ok",
-    success: true,
-    licensed: true,
-    active: true,
-    token: "mock-jwt-token-1234567890",
-    session: "mock-session-1234567890",
-    user: {
-      id: 1,
-      email: email || "admin",
-      username: email || "admin"
-    }
+    sessionToken: "mock-session-token-1234567890",
+    username: email || "admin222",
+    paidUser: true
   });
 });
 
-// 4. Ловушка для всех остальных неизвестных запросов (поможет увидеть, что клиент запросит дальше)
+// Ловушка для следующих запросов после входа
 app.all('*', (req, res) => {
-  console.log(`⚠️ Неизвестный роут: ${req.method} ${req.originalUrl}`);
+  console.log(`⚠️ Следующий роут: ${req.method} ${req.originalUrl}`);
   res.status(200).json({
-    status: "ok",
-    licensed: true,
-    active: true
+    status: "ok"
   });
 });
 
