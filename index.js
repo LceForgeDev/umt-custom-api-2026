@@ -214,7 +214,7 @@ const server = http.createServer(async (req, res) => {
   }
 
  
-    // 6. Ассеты (/extensionDoc) — отдаем пустой список, чтобы клиент не пытался качать файлы
+      // 6. Ассеты (/extensionDoc) — отдаем пустой список в Gzip, чтобы клиент не пытался качать расширения
   if (urlPath === '/extensionDoc' || urlPath.endsWith('/extensionDoc')) {
     const emptyDoc = zlib.gzipSync(Buffer.from('{}', 'utf8'));
     res.writeHead(200, {
@@ -224,16 +224,6 @@ const server = http.createServer(async (req, res) => {
     });
     return res.end(emptyDoc);
   }
-
-
-    res.writeHead(200, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Content-Encoding': 'gzip',
-      'Content-Length': EXTENSION_DOC_BUFFER.length
-    });
-    return res.end(EXTENSION_DOC_BUFFER);
-  }
-
 
   // Универсальная ловушка остальных запросов
   if (urlPath !== '/favicon.ico') {
