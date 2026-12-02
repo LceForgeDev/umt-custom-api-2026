@@ -3,13 +3,13 @@ const zlib = require('zlib');
 const fs = require('fs');
 const path = require('path');
 
-// Пути к файлам (должны лежать рядом с index.js)
+// Пути к файлам (timeCheckRes должен лежать рядом с index.js)
 const SESSION_FILE = path.join(__dirname, 'session.json');
 const COUNT_FILE = path.join(__dirname, 'Count.txt');
 const SIGN_OUT_COUNT_FILE = path.join(__dirname, 'Sign_Out_Count.txt');
 const TIME_CHECK_FILE = path.join(__dirname, 'timeCheckRes');
 
-// Счетчик
+// Вспомогательная функция для счетчиков
 function incrementCounter(filePath) {
   try {
     let count = 0;
@@ -22,7 +22,7 @@ function incrementCounter(filePath) {
   }
 }
 
-// Отправка JSON
+// Вспомогательная функция отправки JSON
 function sendJson(res, data, statusCode = 200) {
   if (res.headersSent) return;
   res.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -78,7 +78,9 @@ function parseRequestBody(req) {
   });
 }
 
-// Сервер
+// ==========================================
+// СОЗДАНИЕ HTTP-СЕРВЕРА
+// ==========================================
 const server = http.createServer(async (req, res) => {
   req.on('error', (err) => console.error('⚠️ Ошибка входящего потока:', err.message));
   res.on('error', (err) => console.error('⚠️ Ошибка исходящего потока:', err.message));
@@ -87,17 +89,25 @@ const server = http.createServer(async (req, res) => {
   const method = req.method;
   const body = (method === 'POST' || method === 'PUT') ? await parseRequestBody(req) : {};
 
-  console.log(`[${new Date().toISOString()}] ${method} ${req.url}`);
-  if (Object.keys(body).length > 0) {
-    console.log('Body:', body);
+  // Чистое логирование (игнорируем бинарный мусор от updateActivityLog и health-check от Render)
+  if (urlPath !== '/') {
+    console.log(`[${new Date().toISOString()}] ${method} ${req.url}`);
+    if (urlPath !== '/updateActivityLog' && Object.keys(body).length > 0 && !body.raw) {
+      console.log('Body:', body);
+    }
   }
 
-  // 1. Версия
-  if (method === 'GET' && urlPath === '/version') {
+  // Health-check для Render (HEAD / и GET /)
+  if ((method === 'HEAD' || method === 'GET') && urlPath === '/') {
+    return sendJson(res, { status: true, message: "Server is live" });
+  }
+
+  // 1. Проверка версии
+  if (urlPath === '/version' || urlPath.endsWith('/version')) {
     return sendJson(res, { status: true, version: 7 });
   }
 
-  // 2. Вход (/sign-in или /login)
+  // 2. Авторизация (/sign-in или /login)
   if (method === 'POST' && (urlPath === '/sign-in' || urlPath === '/login')) {
     incrementCounter(COUNT_FILE);
 
@@ -161,7 +171,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { status: false, message: "timeCheckRes file missing" });
     }
 
-    // Читаем как сырой бинарный Buffer (без искажения кодировки!) и отправляем
+    // Отдаем сырой бинарный файл без искажений
     const rawBuffer = fs.readFileSync(TIME_CHECK_FILE);
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
@@ -181,21 +191,41 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, { status: true });
   }
 
-  // 6. Ассеты
-  if (method === 'GET' && urlPath === '/extensionDoc') {
-    const emptyJson = Buffer.from(JSON.stringify({ status: true }));
-    return zlib.deflate(emptyJson, (err, compressed) => {
+  // 6. Ассеты (/extensionDoc) в формате Qt qUncompress (4 байта длины + zlib.deflate)
+  if (urlPath === '/extensionDoc' || urlPath.endsWith('/extensionDoc')) {
+    const assetsPayload = JSON.stringify({
+      status: true,
+      extensions: [],
+      assets: [],
+      models: [],
+      brands: [],
+      data: {}
+    });
+
+    const rawBuf = Buffer.from(assetsPayload, 'utf8');
+    return zlib.deflate(rawBuf, (err, compressed) => {
       if (err) return sendJson(res, { status: true });
-      res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
-      res.end(compressed);
+
+      const sizeHeader = Buffer.alloc(4);
+      sizeHeader.writeUInt32BE(rawBuf.length, 0);
+      const qtPayload = Buffer.concat([sizeHeader, compressed]);
+
+      res.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': qtPayload.length
+      });
+      res.end(qtPayload);
     });
   }
 
-  // Ловушка остальных запросов
+  // Универсальная ловушка остальных запросов
   console.log(`⚠️ Неизвестный роут: ${method} ${req.url}`);
   return sendJson(res, { status: true });
 });
 
+// ==========================================
+// ГЛОБАЛЬНАЯ ЗАЩИТА ОТ ПАДЕНИЯ
+// ==========================================
 process.on('uncaughtException', (err) => console.error('🔥 Критическая ошибка:', err));
 process.on('unhandledRejection', (reason) => console.error('🔥 Необработанный промис:', reason));
 
