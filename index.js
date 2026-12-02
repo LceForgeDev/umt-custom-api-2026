@@ -15,7 +15,7 @@ app.use((req, res, next) => {
 // Проверка версии
 app.get('/version', (req, res) => {
   res.status(200).json({
-    status: "ok",
+    status: true,
     version: 7
   });
 });
@@ -25,7 +25,7 @@ app.post('/sign-in', (req, res) => {
   const { email } = req.body;
 
   const responsePayload = {
-    status: "ok",
+    status: true,
     saveCookie: true,
     sessionToken: "mock-session-token-1234567890",
     username: email || "admin222",
@@ -41,7 +41,7 @@ app.post('/sign-in', (req, res) => {
 app.all('*', (req, res) => {
   console.log(`⚠️ Следующий роут: ${req.method} ${req.originalUrl}`);
   res.status(200).json({
-    status: "ok"
+    status: true
   });
 });
 
