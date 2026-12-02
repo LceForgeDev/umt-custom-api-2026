@@ -3,15 +3,18 @@ const https = require('https');
 const zlib = require('zlib');
 
 // ==========================================
-// НАСТРОЙКИ И ВШИТЫЕ ДАННЫЕ
+// НАСТРОЙКИ И ВШИТЫЕ БИНАРНЫЕ ФАЙЛЫ
 // ==========================================
-// URL к текстовому файлу с версией (аналог $url в PHP). Если пусто — вернет DEFAULT_VERSION
-const VERSION_TXT_URL = '';
+const VERSION_TXT_URL = ''; // Ваша ссылка на version.txt (если пусто — вернет '1.5.10')
 const DEFAULT_VERSION = '1.5.10';
 
-// Вставьте сюда содержимое файла timeCheckRes в формате Base64
-const TIME_CHECK_BASE64 = 'https://raw.githubusercontent.com/NewAgent2025/UMT_Cracked/refs/heads/main/UMT_Overlay_C_Sharp/Version_Number.txt';
+// 1. Вставьте Base64 файла timeCheckRes
+const TIME_CHECK_BASE64 = 'ВСТАВЬТЕ_СЮДА_BASE64_ИЗ_timeCheckRes';
 const TIME_CHECK_BUFFER = Buffer.from(TIME_CHECK_BASE64, 'base64');
+
+// 2. Вставьте Base64 файла extensionDoc
+const EXTENSION_DOC_BASE64 = 'ВСТАВЬТЕ_СЮДА_BASE64_ИЗ_extensionDoc';
+const EXTENSION_DOC_BUFFER = Buffer.from(EXTENSION_DOC_BASE64, 'base64');
 
 // Хранение данных в оперативной памяти
 const state = {
@@ -29,7 +32,6 @@ function sendJson(res, data, statusCode = 200) {
   res.end(JSON.stringify(data));
 }
 
-// Аналог @file_get_contents($url) из PHP с фолбэком
 function fetchRemoteVersion(url, fallback) {
   return new Promise((resolve) => {
     if (!url) return resolve(fallback);
@@ -117,7 +119,7 @@ const server = http.createServer(async (req, res) => {
   const body = (method === 'POST' || method === 'PUT') ? await parseRequestBody(req) : {};
 
   // Логирование
-  if (urlPath !== '/') {
+  if (urlPath !== '/' && urlPath !== '/favicon.ico') {
     console.log(`[${new Date().toISOString()}] ${method} ${req.url}`);
     if (urlPath !== '/updateActivityLog' && Object.keys(body).length > 0 && !body.raw) {
       console.log('Body:', body);
@@ -133,7 +135,7 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // 1. Проверка версии (интегрировано из PHP-скрипта)
+  // 1. Проверка версии
   if (urlPath === '/version' || urlPath.endsWith('/version') || urlPath.endsWith('/version.php')) {
     const version = await fetchRemoteVersion(VERSION_TXT_URL, DEFAULT_VERSION);
     return sendJson(res, {
@@ -171,7 +173,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, response);
   }
 
-  // 3. Проверка сессии и отдача бинарного timeCheckRes из памяти
+  // 3. Проверка сессии и отдача бинарного timeCheckRes
   if (method === 'POST' && (urlPath === '/timeCheck' || urlPath === '/time-check')) {
     if (!body || !body.sessionToken) {
       return sendJson(res, { status: false, message: "Invalid request" });
@@ -215,35 +217,24 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, { status: true });
   }
 
-  // 6. Ассеты (/extensionDoc) в формате Qt qUncompress
+  // 6. Ассеты (/extensionDoc) — отдаем оригинальный файл из памяти
   if (urlPath === '/extensionDoc' || urlPath.endsWith('/extensionDoc')) {
-    const assetsPayload = JSON.stringify({
-      status: true,
-      extensions: [],
-      assets: [],
-      models: [],
-      brands: [],
-      data: {}
+    if (EXTENSION_DOC_BUFFER.length === 0) {
+      console.error('❌ Буфер EXTENSION_DOC_BUFFER пуст!');
+      return sendJson(res, { status: false, message: "extensionDoc data missing" });
+    }
+
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': EXTENSION_DOC_BUFFER.length
     });
-
-    const rawBuf = Buffer.from(assetsPayload, 'utf8');
-    return zlib.deflate(rawBuf, (err, compressed) => {
-      if (err) return sendJson(res, { status: true });
-
-      const sizeHeader = Buffer.alloc(4);
-      sizeHeader.writeUInt32BE(rawBuf.length, 0);
-      const qtPayload = Buffer.concat([sizeHeader, compressed]);
-
-      res.writeHead(200, {
-        'Content-Type': 'application/octet-stream',
-        'Content-Length': qtPayload.length
-      });
-      res.end(qtPayload);
-    });
+    return res.end(EXTENSION_DOC_BUFFER);
   }
 
   // Универсальная ловушка остальных запросов
-  console.log(`⚠️ Неизвестный роут: ${method} ${req.url}`);
+  if (urlPath !== '/favicon.ico') {
+    console.log(`⚠️ Неизвестный роут: ${method} ${req.url}`);
+  }
   return sendJson(res, { status: true });
 });
 
