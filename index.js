@@ -248,7 +248,8 @@ const server = http.createServer(async (req, res) => {
 process.on('uncaughtException', (err) => console.error('🔥 Критическая ошибка:', err));
 process.on('unhandledRejection', (reason) => console.error('🔥 Необработанный промис:', reason));
 
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
+const PORT = process.env.PORT || 10000;
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`Server started on port ${PORT}`);
 });
+
