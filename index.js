@@ -135,15 +135,11 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // 1. Проверка версии
-  if (urlPath === '/version' || urlPath.endsWith('/version') || urlPath.endsWith('/version.php')) {
-    const version = await fetchRemoteVersion(VERSION_TXT_URL, DEFAULT_VERSION);
-    return sendJson(res, {
-      status: true,
-      message: "Version grabbed.",
-      version: version
-    });
+    // 1. Проверка версии
+  if (urlPath === '/version' || urlPath.endsWith('/version')) {
+    return sendJson(res, { status: true, version: 7 });
   }
+
 
   // 2. Авторизация (/sign-in или /login)
   if (method === 'POST' && (urlPath === '/sign-in' || urlPath === '/login')) {
